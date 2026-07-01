@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Square Kufic p5.js Composer</title>
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.9.4/lib/p5.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #15130f;
+      --paper: #f7f2e7;
+      --panel: #ffffff;
+      --line: #d8d0c2;
+      --muted: #675f54;
+      --accent: #0d766f;
+      --accent-2: #b13a2e;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    aside {
+      border-right: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.72);
+      padding: 18px;
+      overflow: auto;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      line-height: 1.15;
+    }
+
+    p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 14px;
+    }
+
+    label {
+      display: block;
+      margin: 14px 0 7px;
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    textarea,
+    input,
+    select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px;
+      background: var(--panel);
+      color: var(--ink);
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 86px;
+      direction: rtl;
+      resize: vertical;
+      font-size: 24px;
+      line-height: 1.4;
+    }
+
+    input[type="range"] {
+      padding: 0;
+      accent-color: var(--accent);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 72px;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .value {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 8px;
+      background: var(--panel);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .checks {
+      display: grid;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .check {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      color: var(--ink);
+      font-size: 14px;
+    }
+
+    .check input {
+      width: auto;
+      accent-color: var(--accent);
+    }
+
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 6px;
+      margin-top: 16px;
+      padding: 11px 12px;
+      background: var(--ink);
+      color: white;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+    }
+
+    button:hover {
+      background: #322d25;
+    }
+
+    #stats {
+      margin-top: 16px;
+      border-top: 1px solid var(--line);
+      padding-top: 14px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    #canvasWrap {
+      position: relative;
+      min-width: 0;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      overflow: auto;
+    }
+
+    canvas {
+      display: block;
+      max-width: 100%;
+      height: auto !important;
+      border: 1px solid var(--line);
+      background: white;
+    }
+
+    @media (max-width: 800px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+
+      aside {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <aside>
+      <h1>Square Kufic Composer</h1>
+      <p>Arabic text becomes contextual 8x8 Kufic tiles. The letters use Arabic joining rules first, with optional balancing for decorative experiments.</p>
+
+      <label for="arabicInput">Arabic text</label>
+      <textarea id="arabicInput">محمد</textarea>
+
+      <label for="cellSize">Cell size</label>
+      <div class="row">
+        <input id="cellSize" type="range" min="8" max="32" value="18">
+        <output class="value" id="cellSizeOut">18</output>
+      </div>
+
+      <label for="gapSize">White spacing</label>
+      <div class="row">
+        <input id="gapSize" type="range" min="0" max="4" value="0">
+        <output class="value" id="gapSizeOut">0</output>
+      </div>
+
+      <label for="layoutMode">Composition</label>
+      <select id="layoutMode">
+        <option value="line">Single line</option>
+        <option value="square">Square block</option>
+        <option value="spiral">Square spiral</option>
+      </select>
+
+      <div class="checks">
+        <label class="check"><input id="showGrid" type="checkbox" checked> Show grid</label>
+        <label class="check"><input id="joinTiles" type="checkbox" checked> Add joining strokes</label>
+      </div>
+
+      <button id="saveBtn">Save PNG</button>
+      <div id="stats"></div>
+    </aside>
+    <section id="canvasWrap"></section>
+  </main>
+
+  <script>
+    const GRID = 8;
+    const MIN_WORD_GAP = 1;
+    const controls = {};
+    let composed = [];
+    let stats = {};
+
+    const dualJoiners = new Set(Array.from("بتثجحخسشصضطظعغفقكلمنهي"));
+    const rightJoiners = new Set(Array.from("اأإآٱدذرزو"));
+    const supportedLetters = new Set([...dualJoiners, ...rightJoiners, "ء", "لا", " "]);
+    const letterFamilies = {
+      "ا": "alef", "لا": "lamalef",
+      "ب": "tooth", "ت": "tooth", "ث": "tooth", "ن": "tooth", "ي": "tooth",
+      "ج": "hah", "ح": "hah", "خ": "hah",
+      "د": "dal", "ذ": "dal", "ر": "ra", "ز": "ra", "و": "waw",
+      "س": "seen", "ش": "seen",
+      "ص": "sad", "ض": "sad",
+      "ط": "tah", "ظ": "tah",
+      "ع": "ain", "غ": "ain",
+      "ف": "fa", "ق": "fa",
+      "ك": "kaf", "ل": "lam", "م": "meem", "ه": "heh", "ء": "hamza", " ": "space"
+    };
+
+    const normalizeMap = {
+      "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى": "ي", "ئ": "ي", "ؤ": "و", "ة": "ه",
+      "ً": "", "ٌ": "", "ٍ": "", "َ": "", "ُ": "", "ِ": "", "ّ": "", "ْ": "", "ـ": ""
+    };
+
+    function setup() {
+      const canvas = createCanvas(920, 620);
+      canvas.parent("canvasWrap");
+      pixelDensity(2);
+      noLoop();
+
+      for (const id of ["arabicInput", "cellSize", "gapSize", "layoutMode", "showGrid", "joinTiles"]) {
+        controls[id] = document.getElementById(id);
+        controls[id].addEventListener("input", render);
+      }
+      controls.saveBtn = document.getElementById("saveBtn");
+      controls.saveBtn.addEventListener("click", () => saveCanvas("square-kufic", "png"));
+      render();
+    }
+
+    function draw() {
+      background("#f7f2e7");
+      const cell = Number(controls.cellSize.value);
+      const margin = cell * 2;
+      drawPaper(margin);
+      drawComposition(cell, margin);
+      updateStats();
+    }
+
+    function render() {
+      document.getElementById("cellSizeOut").textContent = controls.cellSize.value;
+      document.getElementById("gapSizeOut").textContent = controls.gapSize.value;
+      composed = composeText(controls.arabicInput.value);
+      const cell = Number(controls.cellSize.value);
+      resizeCanvas(
+        Math.max(620, composed[0].length * cell + cell * 4),
+        Math.max(420, composed.length * cell + cell * 4)
+      );
+      redraw();
+    }
+
+    function drawPaper(margin) {
+      noStroke();
+      fill("#fffdf8");
+      rect(margin / 2, margin / 2, width - margin, height - margin, 4);
+    }
+
+    function drawComposition(cell, margin) {
+      const x0 = (width - composed[0].length * cell) / 2;
+      const y0 = (height - composed.length * cell) / 2;
+
+      noStroke();
+      fill("#15130f");
+      for (let y = 0; y < composed.length; y += 1) {
+        for (let x = 0; x < composed[y].length; x += 1) {
+          if (composed[y][x] === 1) {
+            rect(x0 + x * cell, y0 + y * cell, cell, cell);
+          }
+        }
+      }
+
+      if (controls.showGrid.checked) {
+        stroke("rgba(21,19,15,0.14)");
+        strokeWeight(1);
+        for (let x = 0; x <= composed[0].length; x += 1) line(x0 + x * cell, y0, x0 + x * cell, y0 + composed.length * cell);
+        for (let y = 0; y <= composed.length; y += 1) line(x0, y0 + y * cell, x0 + composed[0].length * cell, y0 + y * cell);
+      }
+    }
+
+    function composeText(input) {
+      const letters = shapeArabic(input);
+      const gap = Number(controls.gapSize.value);
+      const items = lineItems(letters, gap);
+
+      if (controls.layoutMode.value === "square") {
+        return composeSquare(items.filter((item) => item.type === "tile").map((item) => item.matrix), gap);
+      }
+      if (controls.layoutMode.value === "spiral") {
+        return composeSpiral(spiralItems(letters, gap), gap);
+      }
+      return composeLine(items, gap);
+    }
+
+    function lineItems(letters, gap) {
+      return letters.slice().reverse().map((letter) => {
+        if (letter.char === " ") return { type: "gap", width: wordGapFor(letters, gap) };
+        return { type: "tile", matrix: glyphFor(letter) };
+      });
+    }
+
+    function spiralItems(letters, gap) {
+      const items = [];
+      let word = [];
+      letters.forEach((letter) => {
+        if (letter.char === " ") {
+          flushSpiralWord(items, word);
+          word = [];
+          items.push({ type: "gap", width: spiralWordGap(gap) });
+          return;
+        }
+        word.push(letter);
+      });
+      flushSpiralWord(items, word);
+      return items;
+    }
+
+    function flushSpiralWord(items, word) {
+      if (!word.length) return;
+      items.push({ type: "word", tiles: word.map((letter) => glyphFor(letter)) });
+    }
+
+    function shapeArabic(input) {
+      const normalized = Array.from(input).map((char) => normalizeMap[char] ?? char).join("");
+      const tokens = [];
+      for (let i = 0; i < normalized.length; i += 1) {
+        if (normalized[i] === "ل" && normalized[i + 1] === "ا") {
+          tokens.push("لا");
+          i += 1;
+        } else if (normalized[i] === " ") {
+          if (tokens.length && tokens[tokens.length - 1] !== " ") tokens.push(" ");
+        } else if (supportedLetters.has(normalized[i])) {
+          tokens.push(normalized[i]);
+        }
+      }
+      while (tokens[0] === " ") tokens.shift();
+      while (tokens[tokens.length - 1] === " ") tokens.pop();
+      const shaped = tokens.map((char, index) => {
+        const prev = tokens[index - 1];
+        const next = tokens[index + 1];
+        const connectPrev = char !== " " && controls.joinTiles.checked && joinsAfter(prev) && joinsBefore(char);
+        const connectNext = char !== " " && controls.joinTiles.checked && joinsAfter(char) && joinsBefore(next);
+        return { char, connectPrev, connectNext, form: formFor(connectPrev, connectNext) };
+      });
+      return shaped.length ? shaped : [{ char: " ", connectPrev: false, connectNext: false, form: "isolated" }];
+    }
+
+    function wordGapFor(letters, gap) {
+      const wordCount = letters.filter((letter) => letter.char === " ").length + 1;
+      return Math.min(3, MIN_WORD_GAP + gap + Math.max(0, 2 - wordCount));
+    }
+
+    function spiralWordGap(gap) {
+      return Math.min(2, Math.max(1, gap + 1));
+    }
+
+    function joinsBefore(char) {
+      return dualJoiners.has(char) || rightJoiners.has(char) || char === "لا";
+    }
+
+    function joinsAfter(char) {
+      return dualJoiners.has(char);
+    }
+
+    function formFor(connectPrev, connectNext) {
+      if (connectPrev && connectNext) return "medial";
+      if (connectPrev) return "final";
+      if (connectNext) return "initial";
+      return "isolated";
+    }
+
+    function glyphFor(letter) {
+      return buildGlyph(letter);
+    }
+
+    function buildGlyph(letter) {
+      const tile = emptyTile();
+      const family = letterFamilies[letter.char] || "space";
+      const visualLeft = letter.connectNext;
+      const visualRight = letter.connectPrev;
+
+      if (family === "space") return tile;
+      if (family === "alef") drawAlef(tile, visualRight);
+      if (family === "lamalef") drawLamAlef(tile, visualRight);
+      if (family === "tooth") drawTooth(tile, visualLeft, visualRight);
+      if (family === "hah") drawHah(tile, visualLeft, visualRight);
+      if (family === "dal") drawDal(tile, visualRight);
+      if (family === "ra") drawRa(tile, visualRight);
+      if (family === "waw") drawWaw(tile, visualRight);
+      if (family === "seen") drawSeen(tile, visualLeft, visualRight);
+      if (family === "sad") drawSad(tile, visualLeft, visualRight);
+      if (family === "tah") drawTah(tile, visualLeft, visualRight);
+      if (family === "ain") drawAin(tile, visualLeft, visualRight);
+      if (family === "fa") drawFa(tile, visualLeft, visualRight);
+      if (family === "kaf") drawKaf(tile, visualLeft, visualRight);
+      if (family === "lam") drawLam(tile, visualLeft, visualRight);
+      if (family === "meem") drawMeem(tile, visualLeft, visualRight);
+      if (family === "heh") drawHeh(tile, visualLeft, visualRight);
+      if (family === "hamza") drawHamza(tile);
+      drawDots(tile, letter.char);
+      return tile;
+    }
+
+    function emptyTile() {
+      return Array.from({ length: GRID }, () => Array(GRID).fill(0));
+    }
+
+    function setCell(tile, x, y) {
+      if (tile[y] && x >= 0 && x < GRID) tile[y][x] = 1;
+    }
+
+    function h(tile, y, x1, x2) {
+      for (let x = Math.max(0, x1); x <= Math.min(GRID - 1, x2); x += 1) setCell(tile, x, y);
+    }
+
+    function v(tile, x, y1, y2) {
+      for (let y = Math.max(0, y1); y <= Math.min(GRID - 1, y2); y += 1) setCell(tile, x, y);
+    }
+
+    function outlineBox(tile, x1, y1, x2, y2) {
+      h(tile, y1, x1, x2);
+      h(tile, y2, x1, x2);
+      v(tile, x1, y1, y2);
+      v(tile, x2, y1, y2);
+    }
+
+    function connectors(tile, left, right, y = 5) {
+      if (left) h(tile, y, 0, 2);
+      if (right) h(tile, y, 5, 7);
+    }
+
+    function drawAlef(tile, right) {
+      v(tile, 4, 0, 6);
+      if (right) h(tile, 5, 4, 7);
+    }
+
+    function drawLamAlef(tile, right) {
+      v(tile, 2, 0, 6);
+      v(tile, 5, 0, 6);
+      h(tile, 6, 2, 6);
+      if (right) h(tile, 5, 5, 7);
+    }
+
+    function drawTooth(tile, left, right) {
+      connectors(tile, left, right);
+      h(tile, 5, left ? 0 : 2, right ? 7 : 6);
+      v(tile, 4, 3, 5);
+      if (!left && !right) {
+        v(tile, 2, 3, 5);
+        h(tile, 3, 2, 5);
+      }
+      if (right && !left) v(tile, 6, 4, 5);
+    }
+
+    function drawHah(tile, left, right) {
+      connectors(tile, left, right);
+      h(tile, 2, 2, 6);
+      v(tile, 6, 2, 5);
+      h(tile, 5, left ? 0 : 1, right ? 7 : 6);
+      h(tile, 6, 0, 4);
+      v(tile, 1, 5, 6);
+    }
+
+    function drawDal(tile, right) {
+      h(tile, 2, 2, 5);
+      v(tile, 5, 2, 5);
+      h(tile, 5, 3, right ? 7 : 6);
+    }
+
+    function drawRa(tile, right) {
+      h(tile, 3, 4, 6);
+      v(tile, 6, 3, 5);
+      h(tile, 6, 2, 6);
+      if (right) h(tile, 5, 5, 7);
+    }
+
+    function drawWaw(tile, right) {
+      outlineBox(tile, 3, 2, 6, 5);
+      h(tile, 6, 2, 5);
+      if (right) h(tile, 5, 6, 7);
+    }
+
+    function drawSeen(tile, left, right) {
+      connectors(tile, left, right);
+      h(tile, 5, left ? 0 : 1, right ? 7 : 6);
+      v(tile, 2, 3, 5);
+      v(tile, 4, 3, 5);
+      v(tile, 6, 3, 5);
+    }
+
+    function drawSad(tile, left, right) {
+      connectors(tile, left, right);
+      h(tile, 2, 2, 7);
+      v(tile, 2, 2, 5);
+      v(tile, 7, 2, 5);
+      h(tile, 5, left ? 0 : 1, right ? 7 : 7);
+      if (!left) v(tile, 1, 4, 5);
+    }
+
+    function drawTah(tile, left, right) {
+      drawSad(tile, left, right);
+      v(tile, 2, 0, 5);
+    }
+
+    function drawAin(tile, left, right) {
+      connectors(tile, left, right);
+      h(tile, 2, 3, 6);
+      v(tile, 3, 2, 4);
+      h(tile, 4, 3, 5);
+      v(tile, 5, 4, 6);
+      h(tile, 6, 2, 5);
+      if (left) h(tile, 5, 0, 3);
+      if (right) h(tile, 5, 5, 7);
+    }
+
+    function drawFa(tile, left, right) {
+      connectors(tile, left, right);
+      outlineBox(tile, 3, 2, 6, 5);
+      h(tile, 5, left ? 0 : 1, right ? 7 : 6);
+    }
+
+    function drawKaf(tile, left, right) {
+      connectors(tile, left, right);
+      v(tile, 2, 0, 5);
+      h(tile, 5, left ? 0 : 2, right ? 7 : 6);
+      h(tile, 2, 4, 6);
+      setCell(tile, 5, 3);
+      setCell(tile, 4, 4);
+    }
+
+    function drawLam(tile, left, right) {
+      connectors(tile, left, right);
+      v(tile, 3, 0, 6);
+      h(tile, 6, left ? 0 : 3, right ? 7 : 6);
+      if (right) h(tile, 5, 5, 7);
+    }
+
+    function drawMeem(tile, left, right) {
+      connectors(tile, left, right);
+      outlineBox(tile, 2, 2, 5, 5);
+      if (left) h(tile, 5, 0, 2);
+      if (right) h(tile, 5, 5, 7);
+      if (!left && !right) h(tile, 6, 4, 6);
+    }
+
+    function drawHeh(tile, left, right) {
+      connectors(tile, left, right);
+      outlineBox(tile, 2, 2, 5, 5);
+      setCell(tile, 3, 3);
+      setCell(tile, 4, 4);
+      if (left) h(tile, 5, 0, 2);
+      if (right) h(tile, 5, 5, 7);
+    }
+
+    function drawHamza(tile) {
+      h(tile, 2, 3, 5);
+      setCell(tile, 4, 1);
+      setCell(tile, 3, 3);
+    }
+
+    function drawDots(tile, char) {
+      const dots = {
+        "ب": [[4, 7]], "ت": [[2, 1], [6, 1]], "ث": [[2, 1], [4, 0], [6, 1]],
+        "ج": [[6, 7]], "خ": [[4, 0]], "ذ": [[4, 1]], "ز": [[5, 2]],
+        "ش": [[1, 1], [4, 0], [7, 1]], "ض": [[5, 1]], "ظ": [[3, 0]],
+        "غ": [[5, 1]], "ف": [[5, 1]], "ق": [[3, 1], [6, 1]],
+        "ن": [[4, 2]], "ي": [[2, 7], [6, 7]]
+      }[char] || [];
+      dots.forEach(([x, y]) => setCell(tile, x, y));
+    }
+
+    function composeLine(items, gap) {
+      const rows = Array.from({ length: GRID }, () => []);
+      items.forEach((item, index) => {
+        if (item.type === "gap") {
+          addGap(rows, item.width);
+          return;
+        }
+        if (index > 0 && items[index - 1]?.type !== "gap") addGap(rows, gap);
+        addTile(rows, item.matrix);
+      });
+      return padMatrix(rows, 1);
+    }
+
+    function composeSquare(tiles, gap) {
+      const side = Math.ceil(Math.sqrt(tiles.length));
+      const tileWidth = GRID + gap;
+      const rows = Array.from({ length: side * tileWidth }, () => Array(side * tileWidth).fill(0));
+      tiles.forEach((tile, i) => {
+        const blockX = i % side;
+        const blockY = Math.floor(i / side);
+        const ox = blockX * tileWidth;
+        const oy = blockY * tileWidth;
+        for (let y = 0; y < GRID; y += 1) {
+          for (let x = 0; x < GRID; x += 1) rows[oy + y][ox + x] = tile[y][x];
+        }
+      });
+      const trimmed = trimMatrix(rows);
+      return padMatrix(trimmed, 1);
+    }
+
+    function composeSpiral(items, gap) {
+      const needed = items.reduce((sum, item) => sum + itemWidth(item), 0);
+      const widest = GRID;
+      let sideCells = spiralSideFor(needed, widest);
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const result = buildSpiralMatrix(items, sideCells);
+        if (!result.collided) return finishSpiralMatrix(result.rows);
+        sideCells += GRID;
+      }
+      return finishSpiralMatrix(buildSpiralMatrix(items, sideCells).rows);
+    }
+
+    function buildSpiralMatrix(items, sideCells) {
+      const rows = Array.from({ length: sideCells }, () => Array(sideCells).fill(0));
+      const segments = spiralSegments(sideCells);
+      let segmentIndex = 0;
+      let offset = 0;
+      let collided = false;
+
+      items.forEach((item, index) => {
+        if (item.type === "gap") {
+          const next = items[index + 1];
+          const segment = segments[segmentIndex];
+          if (!segment) return;
+          if (next && segments[segmentIndex + 1] && offset + item.width + Math.min(GRID, itemWidth(next)) > segment.length) {
+            segmentIndex += 1;
+            offset = 0;
+            return;
+          }
+          offset += item.width;
+          return;
+        }
+        let previousPlacement = null;
+        let bridgeFrom = null;
+        item.tiles.forEach((tile) => {
+          if (segments[segmentIndex + 1] && offset + GRID > segments[segmentIndex].length) {
+            bridgeFrom = previousPlacement;
+            segmentIndex += 1;
+            offset = 0;
+          }
+          const current = segments[segmentIndex];
+          if (!current) return;
+          const currentPlacement = { segment: current, offset };
+          collided = pasteOrientedMatrix(rows, tile, current, offset) || collided;
+          if (bridgeFrom) {
+            collided = drawTurnBridge(rows, bridgeFrom, currentPlacement) || collided;
+            bridgeFrom = null;
+          }
+          previousPlacement = currentPlacement;
+          offset += GRID;
+        });
+      });
+
+      return { rows, collided };
+    }
+
+    function itemWidth(item) {
+      if (item.type === "gap") return item.width;
+      return item.tiles.length * GRID;
+    }
+
+    function finishSpiralMatrix(rows) {
+      return padMatrix(squareMatrix(trimEmptyBorder(rows)), 1);
+    }
+
+    function squareMatrix(matrix) {
+      const height = matrix.length;
+      const width = matrix[0].length;
+      if (width === height) return matrix;
+      const side = Math.max(width, height);
+      const top = Math.floor((side - height) / 2);
+      const bottom = side - height - top;
+      const left = Math.floor((side - width) / 2);
+      const right = side - width - left;
+      const blank = () => Array(side).fill(0);
+      const padded = Array.from({ length: top }, blank);
+      matrix.forEach((row) => padded.push([...Array(left).fill(0), ...row, ...Array(right).fill(0)]));
+      padded.push(...Array.from({ length: bottom }, blank));
+      return padded;
+    }
+
+    function spiralFlowItems(items, gap) {
+      const flow = [];
+      items.forEach((item, index) => {
+        if (item.type === "gap") {
+          flow.push({ type: "gap", width: item.width });
+          return;
+        }
+        if (index > 0 && items[index - 1]?.type !== "gap" && gap > 0) {
+          flow.push({ type: "gap", width: gap });
+        }
+        flow.push({ type: "tile", width: GRID, matrix: item.matrix });
+      });
+      return flow;
+    }
+
+    function flushWord(flow, wordTiles, gap) {
+      if (!wordTiles.length) return;
+      const matrix = wordMatrix(wordTiles, gap);
+      flow.push({ type: "word", width: matrix[0].length, matrix });
+    }
+
+    function wordMatrix(tiles, gap) {
+      const rows = Array.from({ length: GRID }, () => []);
+      tiles.forEach((tile, index) => {
+        if (index > 0 && gap > 0) addGap(rows, gap);
+        addTile(rows, tile);
+      });
+      return rows;
+    }
+
+    function flowItems(items, gap) {
+      const flow = [];
+      items.forEach((item, index) => {
+        if (item.type === "gap") {
+          flow.push({ type: "gap", width: item.width });
+          return;
+        }
+        if (index > 0 && items[index - 1]?.type !== "gap" && gap > 0) {
+          flow.push({ type: "gap", width: gap });
+        }
+        flow.push({ type: "tile", width: GRID, matrix: item.matrix });
+      });
+      return flow;
+    }
+
+    function spiralSideFor(needed, widest) {
+      let units = Math.max(3, Math.ceil(widest / GRID), Math.ceil(Math.sqrt(needed / GRID)));
+      while (spiralCapacity(units * GRID) < needed) units += 1;
+      while (units > 3 && spiralCapacity((units - 1) * GRID) >= needed) units -= 1;
+      return units * GRID;
+    }
+
+    function spiralCapacity(sideCells) {
+      return spiralSegments(sideCells).reduce((sum, segment) => sum + segment.length, 0);
+    }
+
+    function spiralSegments(sideCells) {
+      const segments = [];
+      let left = 0;
+      let right = sideCells;
+      let top = 0;
+      let bottom = sideCells;
+
+      while (right - left >= GRID && bottom - top >= GRID) {
+        segments.push({ dir: "left", x: right, y: top, length: right - left });
+        if (bottom - top > GRID) segments.push({ dir: "down", x: left, y: top + GRID, length: bottom - top - GRID });
+        if (right - left > GRID && bottom - top > GRID) segments.push({ dir: "right", x: left + GRID, y: bottom - GRID, length: right - left - GRID });
+        if (right - left > GRID * 2 && bottom - top > GRID * 2) {
+          segments.push({ dir: "up", x: right - GRID, y: bottom - GRID * 2, length: bottom - top - GRID * 2 });
+        }
+        left += GRID;
+        right -= GRID;
+        top += GRID;
+        bottom -= GRID;
+      }
+      return segments;
+    }
+
+    function pasteOrientedMatrix(rows, matrix, segment, offset) {
+      const origin = segmentOrigin(segment, offset, matrix[0].length);
+      let collided = false;
+      for (let y = 0; y < matrix.length; y += 1) {
+        for (let x = 0; x < matrix[y].length; x += 1) {
+          if (matrix[y][x] !== 1) continue;
+          const [tx, ty] = orientedCell(origin.x, origin.y, x, y, matrix[0].length, matrix.length, segment.dir);
+          if (rows[ty] && tx >= 0 && tx < rows[ty].length) {
+            if (rows[ty][tx] === 1) collided = true;
+            rows[ty][tx] = 1;
+          }
+        }
+      }
+      return collided;
+    }
+
+    function drawTurnBridge(rows, fromPlacement, toPlacement) {
+      const from = connectorPoint(fromPlacement.segment, fromPlacement.offset, 0, 5);
+      const to = connectorPoint(toPlacement.segment, toPlacement.offset, 7, 5);
+      const first = bridgeLine(rows, from.x, from.y, to.x, from.y, true, false);
+      const second = bridgeLine(rows, to.x, from.y, to.x, to.y, true, true);
+      return first || second;
+    }
+
+    function connectorPoint(segment, offset, x, y) {
+      const origin = segmentOrigin(segment, offset, GRID);
+      const [tx, ty] = orientedCell(origin.x, origin.y, x, y, GRID, GRID, segment.dir);
+      return { x: tx, y: ty };
+    }
+
+    function bridgeLine(rows, x1, y1, x2, y2, allowStart = false, allowEnd = false) {
+      const dx = Math.sign(x2 - x1);
+      const dy = Math.sign(y2 - y1);
+      let x = x1;
+      let y = y1;
+      let step = 0;
+      let collided = false;
+      while (x !== x2 || y !== y2) {
+        collided = setMatrixCell(rows, x, y, allowStart && step === 0) || collided;
+        if (x !== x2) x += dx;
+        if (y !== y2) y += dy;
+        step += 1;
+      }
+      collided = setMatrixCell(rows, x2, y2, allowEnd) || collided;
+      return collided;
+    }
+
+    function setMatrixCell(rows, x, y, allowOverlap = false) {
+      if (!rows[y] || x < 0 || x >= rows[y].length) return false;
+      const collided = rows[y][x] === 1 && !allowOverlap;
+      rows[y][x] = 1;
+      return collided;
+    }
+
+    function segmentOrigin(segment, offset, width) {
+      if (segment.dir === "left") return { x: segment.x - width - offset, y: segment.y };
+      if (segment.dir === "down") return { x: segment.x, y: segment.y + offset };
+      if (segment.dir === "right") return { x: segment.x + offset, y: segment.y };
+      return { x: segment.x, y: segment.y + GRID - width - offset };
+    }
+
+    function orientedCell(ox, oy, x, y, width, height, dir) {
+      if (dir === "left") return [ox + x, oy + y];
+      if (dir === "down") return [ox + y, oy + width - 1 - x];
+      if (dir === "right") return [ox + width - 1 - x, oy + height - 1 - y];
+      return [ox + height - 1 - y, oy + x];
+    }
+
+    function addTile(rows, tile) {
+      for (let y = 0; y < GRID; y += 1) rows[y].push(...tile[y]);
+    }
+
+    function addGap(rows, gap) {
+      for (let y = 0; y < GRID; y += 1) rows[y].push(...Array(gap).fill(0));
+    }
+
+    function padMatrix(matrix, pad) {
+      const width = matrix[0].length + pad * 2;
+      const blank = () => Array(width).fill(0);
+      const padded = Array.from({ length: pad }, blank);
+      matrix.forEach((row) => padded.push([...Array(pad).fill(0), ...row, ...Array(pad).fill(0)]));
+      padded.push(...Array.from({ length: pad }, blank));
+      return padded;
+    }
+
+    function trimMatrix(matrix) {
+      while (matrix.length > 1 && matrix[matrix.length - 1].every((cell) => cell === 0)) matrix.pop();
+      return matrix;
+    }
+
+    function trimEmptyBorder(matrix) {
+      let top = 0;
+      let bottom = matrix.length - 1;
+      let left = 0;
+      let right = matrix[0].length - 1;
+
+      while (top < bottom && matrix[top].every((cell) => cell === 0)) top += 1;
+      while (bottom > top && matrix[bottom].every((cell) => cell === 0)) bottom -= 1;
+      while (left < right && matrix.every((row) => row[left] === 0)) left += 1;
+      while (right > left && matrix.every((row) => row[right] === 0)) right -= 1;
+
+      return matrix.slice(top, bottom + 1).map((row) => row.slice(left, right + 1));
+    }
+
+    function cloneMatrix(matrix) {
+      return matrix.map((row) => row.slice());
+    }
+
+    function countInk(matrix) {
+      return matrix.reduce((sum, row) => sum + row.reduce((rowSum, cell) => rowSum + cell, 0), 0);
+    }
+
+    function updateStats() {
+      const artwork = trimEmptyBorder(composed);
+      const black = countInk(artwork);
+      const cells = artwork.length * artwork[0].length;
+      const white = cells - black;
+      const ratio = black / cells;
+      stats = { black, white, cells, ratio };
+      document.getElementById("stats").innerHTML = [
+        `<strong>Black cells:</strong> ${black}`,
+        `<strong>White cells:</strong> ${white}`,
+        `<strong>Ink ratio:</strong> ${(ratio * 100).toFixed(1)}%`,
+        `<strong>Artwork grid:</strong> ${artwork[0].length} x ${artwork.length}`
+      ].join("<br>");
+    }
+  </script>
+</body>
+</html>
